@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>L-Paper Standard</title>
+    <style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+    
+    body {
+        font-family: 'Times New Roman', Times, serif;
+        background: #000;
+        overflow: hidden;
+        width: 100vw;
+        height: 100vh;
+        color: #fff;
+    }
+    
+    #container {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        cursor: grab;
+    }
+    
+    #container:active {
+        cursor: grabbing;
+    }
+    
+    #header {
+        position: absolute;
+        top: 2rem;
+        left: 50%;
+        transform: translateX(-50%);
+        text-align: center;
+        z-index: 10;
+        pointer-events: none;
+        color: white;
+        font-size: 14px;
+    }
+    
+    #header h1 {
+        font-size: 14px;
+        font-weight: normal;
+        margin-bottom: 0.25rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+    }
+    
+    #header p {
+        font-size: 14px;
+        opacity: 0.6;
+    }
+    
+    #canvas {
+        width: 100%;
+        height: 100%;
+    }
+    
+    #labels-container {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        overflow: hidden;
+    }
+    
+    .spiral-label {
+        position: absolute;
+        color: white;
+        font-weight: 300;
+        white-space: nowrap;
+        transform: translate(-50%, -50%);
+        transition: opacity 0.25s;
+    }
+    
+    #info {
+        position: absolute;
+        bottom: 2rem;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0.6rem 1.45rem;
+        border-radius: 18px;
+        border: 1px solid rgb(141, 141, 141);
+        font-size: 14px;
+        color: white;
+        background: rgba(255, 255, 255, 0);
+        pointer-events: none;
+        text-align: center;
+        min-width: 260px;
+    }
+
+    #info p {
+        margin: 0;
+        line-height: 1.4;
+    }
+
+    #scale-info {
+        opacity: 0.7;
+    }
+    
+    #scroll-hint {
+        position: absolute;
+        top: 50%;
+        right: 2rem;
+        transform: translateY(-50%);
+        color: white;
+        opacity: 0.3;
+        pointer-events: none;
+        text-align: center;
+        font-size: 14px;
+    }
+    
+    #scroll-hint div {
+        font-size: 14px;
+        line-height: 1;
+    }
+    
+    #scroll-hint p {
+        margin-top: 0.25rem;
+        font-size: 14px;
+    }
+
+    #toggle-spiral {
+        position: absolute;
+        bottom: 2rem;
+        right: 2rem;
+        padding: 0.4rem 0.9rem;
+        font-size: 14px;
+        font-family: inherit;
+        color: #fff;
+        background: transparent;
+        border: 1px solid #888;
+        border-radius: 999px;
+        cursor: pointer;
+        z-index: 20;
+    }
+
+    #toggle-spiral:hover {
+        border-color: #fff;
+    }
+    
+    #screensaver-btn {
+        position: absolute;
+        bottom: 2rem;
+        right: 8.5rem;
+        padding: 0.4rem 0.9rem;
+        font-size: 14px;
+        font-family: inherit;
+        color: #fff;
+        background: transparent;
+        border: 1px solid #888;
+        border-radius: 999px;
+        cursor: pointer;
+        z-index: 20;
+    }
+
+    #screensaver-btn:hover {
+        border-color: #fff;
+    }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="header">
+            <h1>L-PAPER STANDARD</h1>
+            <p>Scroll to move from microbacteria to nebulae</p>
+        </div>
+        
+        <svg id="canvas"></svg>
+        <div id="labels-container"></div>
+        
+        <div id="info">
+            <p id="level-info">L1 • 0.224 µm</p>
+            <p id="scale-info">microbacteria scale</p>
+        </div>
+        
+        <div id="scroll-hint">
+            <div>↕</div>
+            <p>SCROLL</p>
+        </div>
+
+        <button id="toggle-spiral">Hide Spiral</button>
+        <button id="screensaver-btn">Screensaver</button>
+    </div>
+
+    <script>
+        const phi = (1 + Math.sqrt(5)) / 2;
+        const MAX_SPIRAL_LEVEL = 750;
+        const MAX_PHYSICAL_LEVEL = 300;
+        const L1_LENGTH_M = 2.2368508e-7;
+        const LIGHTYEAR_M = 9.4607e15;
+
+        let scrollProgress = 0;
+        let touchStartY = null;
+        let showSpiral = true;
+        let autoplay = false;
+
+        const container  = document.getElementById('container');
+        const canvas     = document.getElementById('canvas');
+        const labelsContainer = document.getElementById('labels-container');
+        const levelInfo  = document.getElementById('level-info');
+        const scaleInfo  = document.getElementById('scale-info');
+        const toggleBtn  = document.getElementById('toggle-spiral');
+        const screensaverBtn = document.getElementById('screensaver-btn');
+
+        function fibIndex(n) {
+            if (n <= 0) return 0;
+            if (n === 1 || n === 2) return 1;
+            let a = 1, b = 1;
+            for (let i = 3; i <= n; i++) {
+                const next = a + b;
+                a = b;
+                b = next;
+            }
+            return b;
+        }
+
+        function lengthForLevelMeters(levelIndex) {
+            if (levelIndex > MAX_PHYSICAL_LEVEL) return null;
+            const fibN = fibIndex(levelIndex);
+            return fibN * L1_LENGTH_M;
+        }
+
+        function formatLength(m) {
+            if (!isFinite(m) || m <= 0) return '—';
+            const LY = LIGHTYEAR_M;
+
+            if (m < 1e-9)  return (m * 1e12).toFixed(2) + ' pm';
+            if (m < 1e-6)  return (m * 1e9).toFixed(2) + ' nm';
+            if (m < 1e-3)  return (m * 1e6).toFixed(2) + ' µm';
+            if (m < 1e-2)  return (m * 1e3).toFixed(2) + ' mm';
+            if (m < 1)     return (m * 100).toFixed(2) + ' cm';
+            if (m < 1e6) {
+                if (m < 1e3) return m.toFixed(3) + ' m';
+                return (m / 1e3).toFixed(3) + ' km';
+            }
+
+            const ly = m / LY;
+            if (ly < 0.001) return ly.toExponential(2) + ' light-years';  // Small values: scientific notation
+            if (ly < 1e4) return ly.toFixed(3) + ' light-years';
+            return ly.toExponential(3) + ' light-years';
+        }
+
+        function scaleLabel(m) {
+            if (!isFinite(m) || m <= 0) return '';
+            const LY = LIGHTYEAR_M;
+            const ly = m / LY;
+
+            if (m < 1e-6)  return 'microbacteria / virus scale';
+            if (m < 1e-4)  return 'cell / pollen scale';
+            if (m < 1e-2)  return 'insect / fingertip scale';
+            if (m < 2)     return 'human / room scale';
+            if (m < 1e4)   return 'architecture / city block scale';
+            if (m < 1e8)   return 'landscape / regional scale';
+            if (m < 1e11)  return 'planetary scale';
+            if (ly < 1e2)  return 'stellar / solar system scale';
+            if (ly < 1e6)  return 'galactic scale';
+            if (ly < 1e10) return 'galaxy cluster scale';
+            if (ly < 1e14) return 'observable universe scale';
+            return 'beyond observable-universe scale';
+        }
+
+        function makeSquare(cx, cy, size) {
+            return [
+                [cx - size, cy - size],
+                [cx + size, cy - size],
+                [cx + size, cy + size],
+                [cx - size, cy + size],
+                [cx - size, cy - size]
+            ];
+        }
+
+        function makeQuarterCircle(cx, cy, size, quadrant) {
+            const points = [];
+            const steps = 60;
+            for (let i = 0; i <= steps; i++) {
+                const theta = (i / steps) * (Math.PI / 2);
+                let u, v;
+                switch (quadrant) {
+                    case 0:
+                        u = 2 * size * Math.cos(theta - Math.PI / 2) - size;
+                        v = 2 * size * Math.sin(theta - Math.PI / 2) + size;
+                        break;
+                    case 1:
+                        u = 2 * size * Math.cos(theta) - size;
+                        v = 2 * size * Math.sin(theta) - size;
+                        break;
+                    case 2:
+                        u = 2 * size * Math.cos(theta + Math.PI / 2) + size;
+                        v = 2 * size * Math.sin(theta + Math.PI / 2) - size;
+                        break;
+                    case 3:
+                        u = 2 * size * Math.cos(theta + Math.PI) + size;
+                        v = 2 * size * Math.sin(theta + Math.PI) + size;
+                        break;
+                }
+                points.push([cx + u, cy + v]);
+            }
+            return points;
+        }
+
+        function generateSpiral(currentLevel, progress) {
+            const rectangles = [];
+            const spiralSegments = [];
+
+            let a = 1;
+            let s = phi;
+            let t = 1 / (phi + 1);
+            let x = 0;
+            let y = 0;
+
+            const levelsToShow = Math.min(currentLevel + 1, MAX_SPIRAL_LEVEL);
+
+            for (let k = 0; k < levelsToShow; k++) {
+                if (k === 0) {
+                    rectangles.push({
+                        vertices: makeSquare(0, 0, 1),
+                        labelIndex: 1,
+                        levelIndex: 0
+                    });
+                    spiralSegments.push(makeQuarterCircle(0, 0, 1, 0));
+                    continue;
+                }
+
+                a = s;
+                s = phi * s;
+                t = phi * t;
+
+                const direction = k % 4;
+                const labelIndex = k + 1;
+
+                switch (direction) {
+                    case 0:
+                        x = x + s;
+                        y = y + t;
+                        rectangles.push({
+                            vertices: makeSquare(x, y, a),
+                            labelIndex,
+                            levelIndex: k
+                        });
+                        spiralSegments.push(makeQuarterCircle(x, y, a, 0));
+                        break;
+                    case 1:
+                        y = y + s;
+                        x = x - t;
+                        rectangles.push({
+                            vertices: makeSquare(x, y, a),
+                            labelIndex,
+                            levelIndex: k
+                        });
+                        spiralSegments.push(makeQuarterCircle(x, y, a, 1));
+                        break;
+                    case 2:
+                        x = x - s;
+                        y = y - t;
+                        rectangles.push({
+                            vertices: makeSquare(x, y, a),
+                            labelIndex,
+                            levelIndex: k
+                        });
+                        spiralSegments.push(makeQuarterCircle(x, y, a, 2));
+                        break;
+                    case 3:
+                        y = y - s;
+                        x = x + t;
+                        rectangles.push({
+                            vertices: makeSquare(x, y, a),
+                            labelIndex,
+                            levelIndex: k
+                        });
+                        spiralSegments.push(makeQuarterCircle(x, y, a, 3));
+                        break;
+                }
+            }
+
+            return { rectangles, spiralSegments };
+        }
+
+        // Convert SVG coordinates to screen coordinates
+        function svgToScreen(svgX, svgY, viewBox, screenWidth, screenHeight) {
+            const [vbX, vbY, vbWidth, vbHeight] = viewBox;
+            
+            // With preserveAspectRatio="xMidYMid meet", calculate actual scale
+            const scaleX = screenWidth / vbWidth;
+            const scaleY = screenHeight / vbHeight;
+            const scale = Math.min(scaleX, scaleY); // "meet" uses min
+            
+            // Calculate the actual rendered size of the viewBox
+            const renderedWidth = vbWidth * scale;
+            const renderedHeight = vbHeight * scale;
+            
+            // Calculate offset to center (xMidYMid)
+            const offsetX = (screenWidth - renderedWidth) / 2;
+            const offsetY = (screenHeight - renderedHeight) / 2;
+            
+            // Convert SVG coords to screen coords
+            const screenX = offsetX + (svgX - vbX) * scale;
+            const screenY = offsetY + (svgY - vbY) * scale;
+            
+            return { x: screenX, y: screenY, scale };
+        }
+
+        function render() {
+            
+            const currentLevel = Math.floor(scrollProgress);
+            const progress = scrollProgress % 1;
+
+            const { rectangles, spiralSegments } = generateSpiral(currentLevel, progress);
+
+            const MAX_VISIBLE_RANGE = 18;
+            const minVisibleIndex = Math.max(0, currentLevel - MAX_VISIBLE_RANGE);
+
+            const VIEWBOX_RANGE = 6;
+            const minViewboxIndex = Math.max(0, currentLevel - VIEWBOX_RANGE);
+
+            let minX = Infinity, maxX = -Infinity;
+            let minY = Infinity, maxY = -Infinity;
+            
+            rectangles.forEach(rect => {
+                if (rect.levelIndex < minViewboxIndex) return;
+                rect.vertices.forEach(([x, y]) => {
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                    minY = Math.min(minY, y);
+                    maxY = Math.max(maxY, y);
+                });
+            });
+
+            const padding = 20;
+            const rawWidth  = (maxX - minX) + padding * 2;
+            const rawHeight = (maxY - minY) + padding * 2;
+            const centerX = (minX + maxX) / 2;
+            const centerY = (minY + maxY) / 2;
+
+            // ===== NORMALIZATION: Shift & scale all coordinates =====
+            const offsetX = centerX;
+            const offsetY = centerY;
+            const scaleFactor = 1000 / Math.max(rawWidth, rawHeight);
+
+            rectangles.forEach(rect => {
+                rect.vertices = rect.vertices.map(([x, y]) => [
+                    (x - offsetX) * scaleFactor,
+                    (y - offsetY) * scaleFactor
+                ]);
+            });
+
+            spiralSegments.forEach(segment => {
+                for (let i = 0; i < segment.length; i++) {
+                    segment[i] = [
+                        (segment[i][0] - offsetX) * scaleFactor,
+                        (segment[i][1] - offsetY) * scaleFactor
+                    ];
+                }
+            });
+            // ===== END NORMALIZATION =====
+
+            let width  = rawWidth * scaleFactor;   // ALSO SCALE THESE
+            let height = rawHeight * scaleFactor;  // ALSO SCALE THESE
+            const svgWidth  = canvas.clientWidth  || window.innerWidth;
+            const svgHeight = canvas.clientHeight || window.innerHeight;
+            const viewportRatio = svgWidth / svgHeight;
+            const boxRatio      = width / height;
+            
+            if (boxRatio > viewportRatio) {
+                height = width / viewportRatio;
+            } else {
+                width = height * viewportRatio;
+            }
+            
+            const vbX = -width / 2;
+            const vbY = -height / 2;
+            // console.log('Level:', currentLevel, 'ViewBox:', vbX, vbY, width, height);
+            canvas.setAttribute(
+                'viewBox',
+                `${vbX} ${vbY} ${width} ${height}`
+            );
+            canvas.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            
+            canvas.innerHTML = '';
+            labelsContainer.innerHTML = '';
+
+            const viewBox = [vbX, vbY, width, height];
+
+            rectangles.forEach((rect) => {
+                if (rect.levelIndex < minVisibleIndex) return;
+
+                const idx = rect.levelIndex;
+
+                // rectangle fade
+                let opacity;
+                if (idx === 0) {
+                    opacity = 1;
+                } else if (idx < currentLevel) {
+                    opacity = 1;
+                } else if (idx === currentLevel) {
+                    opacity = progress;
+                } else {
+                    opacity = 0;
+                }
+
+                // --- 1. rectangle in SVG ---
+                const rectGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                rectGroup.style.opacity = opacity;
+                rectGroup.style.transition = 'opacity 0.25s';
+
+                const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                polyline.setAttribute('points', rect.vertices.map(v => v.join(',')).join(' '));
+                polyline.setAttribute('fill', 'none');
+                polyline.setAttribute('stroke', '#ffffff');
+                polyline.setAttribute('vector-effect', 'non-scaling-stroke');
+                polyline.setAttribute('stroke-width', '2');
+
+                rectGroup.appendChild(polyline);
+                canvas.appendChild(rectGroup);
+
+                // --- 2. HTML label overlay ---
+                const cx = (rect.vertices[0][0] + rect.vertices[2][0]) / 2;
+                const cy = (rect.vertices[0][1] + rect.vertices[2][1]) / 2;
+                const rectWidth = Math.abs(rect.vertices[2][0] - rect.vertices[0][0]);
+                
+                // Convert SVG center to screen coordinates
+                const screenPos = svgToScreen(cx, cy, viewBox, svgWidth, svgHeight);
+                
+                // Calculate font size: proportional to box size on screen, with min/max
+                const boxScreenWidth = rectWidth * screenPos.scale;
+                let fontSize = boxScreenWidth * 0.15;
+                fontSize = Math.max(fontSize, 14); // minimum 14px
+                fontSize = Math.min(fontSize, boxScreenWidth * 0.3); // max 30% of box
+                
+                const label = document.createElement('div');
+                label.className = 'spiral-label';
+                label.textContent = 'L' + rect.labelIndex;
+                label.style.left = screenPos.x + 'px';
+                label.style.top = screenPos.y + 'px';
+                label.style.fontSize = fontSize + 'px';
+                label.style.opacity = opacity;
+                
+                labelsContainer.appendChild(label);
+            });
+
+            if (showSpiral) {
+                spiralSegments.forEach((segment, idx) => {
+                    if (idx < minVisibleIndex) return;
+
+                    let visibleFraction;
+                    if (idx < currentLevel) {
+                        visibleFraction = 1;
+                    } else if (idx === currentLevel) {
+                        visibleFraction = progress;
+                    } else {
+                        visibleFraction = 0;
+                    }
+                    if (visibleFraction <= 0) return;
+
+                    const pts = segment;
+                    const lastIndex = pts.length - 1;
+                    const targetIndex = visibleFraction * lastIndex;
+
+                    const whole = Math.floor(targetIndex);
+                    const frac  = targetIndex - whole;
+
+                    const partialPts = [];
+                    for (let i = 0; i <= whole; i++) {
+                        partialPts.push(pts[i]);
+                    }
+                    if (visibleFraction < 1 && whole < lastIndex) {
+                        const [x1, y1] = pts[whole];
+                        const [x2, y2] = pts[whole + 1];
+                        partialPts.push([
+                            x1 + (x2 - x1) * frac,
+                            y1 + (y2 - y1) * frac
+                        ]);
+                    }
+
+                    const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                    polyline.setAttribute('points', partialPts.map(p => p.join(',')).join(' '));
+                    polyline.setAttribute('fill', 'none');
+                    polyline.setAttribute('stroke', '#ffffff');
+                    polyline.setAttribute('vector-effect', 'non-scaling-stroke');
+                    polyline.setAttribute('stroke-width', '2');
+                    polyline.setAttribute('stroke-linecap', 'round');
+                    polyline.style.opacity = 1;
+                    canvas.appendChild(polyline);
+                });
+            }
+
+            const displayLevel = Math.min(currentLevel, MAX_SPIRAL_LEVEL - 1);
+            const levelIndex = displayLevel + 1;
+            const lengthMeters = lengthForLevelMeters(levelIndex);
+
+            let lengthText, scaleText;
+            if (lengthMeters === null) {
+                lengthText = 'too large to represent meaningfully';
+                scaleText = 'beyond calibrated L-paper range';
+            } else {
+                lengthText = formatLength(lengthMeters);
+                scaleText = scaleLabel(lengthMeters);
+            }
+
+            levelInfo.textContent = `L${levelIndex} • ${lengthText}`;
+            scaleInfo.textContent = scaleText;
+        }
+
+        function clampScroll() {
+            const maxScroll = MAX_SPIRAL_LEVEL - 0.001;
+            if (scrollProgress < 0) scrollProgress = 0;
+            if (scrollProgress > maxScroll) scrollProgress = maxScroll;
+        }
+
+        container.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const SCROLL_SENSITIVITY = 0.0015;
+            let delta = e.deltaY * SCROLL_SENSITIVITY;
+            const MAX_STEP = 0.25;
+            if (delta >  MAX_STEP) delta =  MAX_STEP;
+            if (delta < -MAX_STEP) delta = -MAX_STEP;
+            scrollProgress += delta;
+            clampScroll();
+            render();
+        }, { passive: false });
+        
+        container.addEventListener('touchstart', (e) => {
+            touchStartY = e.touches[0].clientY;
+        });
+        
+        container.addEventListener('touchmove', (e) => {
+            if (!touchStartY) return;
+            const touchY = e.touches[0].clientY;
+            let delta = (touchStartY - touchY) * 0.01;
+            const MAX_STEP = 0.25;
+            if (delta >  MAX_STEP) delta =  MAX_STEP;
+            if (delta < -MAX_STEP) delta = -MAX_STEP;
+            scrollProgress += delta;
+            clampScroll();
+            render();
+            touchStartY = touchY;
+        });
+
+        toggleBtn.addEventListener('click', () => {
+            showSpiral = !showSpiral;
+            toggleBtn.textContent = showSpiral ? 'Hide Spiral' : 'Show Spiral';
+            render();
+        });
+
+        screensaverBtn.addEventListener('click', () => {
+            autoplay = !autoplay;
+            if (autoplay) {
+                screensaverBtn.textContent = 'Stop Screensaver';
+                requestAnimationFrame(stepAutoplay);
+            } else {
+                screensaverBtn.textContent = 'Screensaver';
+            }
+        });
+
+        function stepAutoplay() {
+            if (!autoplay) return;
+            scrollProgress += 0.004;
+            clampScroll();
+            if (scrollProgress >= MAX_SPIRAL_LEVEL - 1) {
+                scrollProgress = 0;
+            }
+            render();
+            requestAnimationFrame(stepAutoplay);
+        }
+
+        window.addEventListener('resize', render);
+        render();
+    </script>
+</body>
+</html>
